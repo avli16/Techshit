@@ -7,14 +7,14 @@ const window_height: u32 = 720;
 
 const target_fps: f32 = 60;
 
-const tile_width: f32 = 32;
-const tile_height: f32 = 32;
+const scale_factor: f32 = 2;
+const tile_width: f32 = 32 * scale_factor;
+const tile_height: f32 = 32 * scale_factor;
 
 pub fn isometric_to_screen(x: f32, y: f32, z: f32) struct { x: f32, y: f32 } {
-    _ = y;
     return .{
         .x = (x - z) * tile_width / 2,
-        .y = (x + z) * tile_height / 4,
+        .y = (x + z) * tile_height / 4 - y * tile_height / 2,
     };
 }
 
@@ -76,13 +76,15 @@ pub const Game = struct {
     }
 
     pub fn render(self: *Game) !void {
-        try self.renderer.setDrawColor(.{ .r = 255, .g = 176, .b = 15, .a = 255 });
+        try self.renderer.setDrawColor(.{ .r = 135, .g = 206, .b = 235, .a = 255 });
         try self.renderer.clear();
 
         for (0..5) |x| {
-            for (0..5) |z| {
-                const xy = isometric_to_screen(@floatFromInt(x), 0, @floatFromInt(z));
-                try self.renderer.renderTexture(self.grass, null, .{ .x = xy.x + self.camera_x, .y = xy.y + self.camera_y, .w = tile_width, .h = tile_height });
+            for (0..5) |y| {
+                for (0..5) |z| {
+                    const xy = isometric_to_screen(@floatFromInt(x), @floatFromInt(y), @floatFromInt(z));
+                    try self.renderer.renderTexture(self.grass, null, .{ .x = xy.x + self.camera_x, .y = xy.y + self.camera_y, .w = tile_width, .h = tile_height });
+                }
             }
         }
 
