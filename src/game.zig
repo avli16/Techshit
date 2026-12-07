@@ -38,8 +38,14 @@ pub const Game = struct {
     pub fn init() !Game {
         const window, const renderer = try sdl3.render.Renderer.initWithWindow(title, window_width, window_height, .{});
 
+        errdefer {
+            renderer.deinit();
+            window.deinit();
+        }
+
         const allocator = std.heap.smp_allocator;
         const base_path = try sdl3.filesystem.getBasePath();
+        defer allocator.free(base_path); // not sure
         const texture_path = try std.fs.path.joinZ(allocator, &[_][]const u8{ base_path, "assets", "tiles", "grass.png" });
         defer allocator.free(texture_path);
 
@@ -64,7 +70,7 @@ pub const Game = struct {
         while (self.running) {
             const dt = self.fps_capper.delay();
 
-            try self.tick(dt);
+            self.tick(dt);
             try self.render();
 
             while (sdl3.events.poll()) |event| {
@@ -76,7 +82,7 @@ pub const Game = struct {
         }
     }
 
-    pub fn tick(self: *Game, dt: f32) !void {
+    pub fn tick(self: *Game, dt: f32) void {
         const keys = sdl3.keyboard.getState();
         if (pressed(keys, .w)) self.camera_y += camera_speed * dt;
         if (pressed(keys, .s)) self.camera_y -= camera_speed * dt;
@@ -102,6 +108,7 @@ pub const Game = struct {
     }
 
     pub fn deinit(self: *Game) void {
+        self.grass.deinit();
         self.renderer.deinit();
         self.window.deinit();
     }
