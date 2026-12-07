@@ -10,11 +10,11 @@ const target_fps: f32 = 60;
 const tile_width: f32 = 32;
 const tile_height: f32 = 32;
 
-pub fn isometric_to_screen(x: f32, y: f32, z: f32) struct { x: i32, y: i32 } {
+pub fn isometric_to_screen(x: f32, y: f32, z: f32) struct { x: f32, y: f32 } {
     _ = y;
     return .{
-        @intFromFloat((x - z) * tile_width * 0.5),
-        @intFromFloat((x + z) * tile_height * 0.25),
+        .x = (x - z) * tile_width / 2,
+        .y = (x + z) * tile_height / 4,
     };
 }
 
@@ -25,15 +25,32 @@ pub const Game = struct {
     running: bool = true,
 
     renderer: sdl3.render.Renderer,
+    grass: sdl3.render.Texture,
+    camera_x: f32 = window_width / 2,
+    camera_y: f32 = window_height / 2,
 
     pub fn init() !Game {
         const window, const renderer = try sdl3.render.Renderer.initWithWindow(title, window_width, window_height, .{});
+
+        const allocator = std.heap.smp_allocator;
+        const base_path = try sdl3.filesystem.getBasePath();
+        const texture_path = try std.fs.path.joinZ(allocator, &[_][]const u8{ base_path, "assets", "tiles", "grass.png" });
+        defer allocator.free(texture_path);
+
+        const surface = try sdl3.image.loadFile(texture_path);
+        defer surface.deinit();
+
+        const grass = try renderer.createTextureFromSurface(surface);
+        try grass.setScaleMode(sdl3.surface.ScaleMode.pixel_art);
+
         return .{
             .window = window,
-            .renderer = renderer,
             .fps_capper = .{
                 .mode = .{ .limited = target_fps },
             },
+
+            .renderer = renderer,
+            .grass = grass,
         };
     }
 
@@ -59,14 +76,16 @@ pub const Game = struct {
     }
 
     pub fn render(self: *Game) !void {
-        try self.renderer.setDrawColor(.{
-            .r = 255,
-            .g = 176,
-            .b = 15,
-            .a = 255,
-        });
-
+        try self.renderer.setDrawColor(.{ .r = 255, .g = 176, .b = 15, .a = 255 });
         try self.renderer.clear();
+
+        for (0..5) |x| {
+            for (0..5) |z| {
+                const xy = isometric_to_screen(@floatFromInt(x), 0, @floatFromInt(z));
+                try self.renderer.renderTexture(self.grass, null, .{ .x = xy.x + self.camera_x, .y = xy.y + self.camera_y, .w = tile_width, .h = tile_height });
+            }
+        }
+
         try self.renderer.present();
     }
 

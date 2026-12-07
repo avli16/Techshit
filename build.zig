@@ -49,7 +49,7 @@ pub fn build(b: *std.Build) void {
         // Lib options.
         // .ext_clay = false,
         // .ext_dear_imgui = false,
-        // .ext_image = false,
+        .ext_image = true,
         // .ext_mixer = false,
         // .ext_net = false,
         // .ext_shadercross = false,
@@ -73,7 +73,7 @@ pub fn build(b: *std.Build) void {
         // .image_enable_jpg = true,
         // .image_enable_lbm = true,
         // .image_enable_pcx = true,
-        // .image_enable_png = true,
+        .image_enable_png = true,
         // .image_enable_pnm = true,
         // .image_enable_qoi = true,
         // .image_enable_svg = true,
