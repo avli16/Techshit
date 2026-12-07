@@ -11,11 +11,17 @@ const scale_factor: f32 = 2;
 const tile_width: f32 = 32 * scale_factor;
 const tile_height: f32 = 32 * scale_factor;
 
+const camera_speed: f32 = 300.0;
+
 pub fn isometric_to_screen(x: f32, y: f32, z: f32) struct { x: f32, y: f32 } {
     return .{
         .x = (x - z) * tile_width / 2,
         .y = (x + z) * tile_height / 4 - y * tile_height / 2,
     };
+}
+
+inline fn pressed(keys: anytype, scancode: sdl3.Scancode) bool {
+    return keys[@backingInt(scancode)];
 }
 
 pub const Game = struct {
@@ -71,17 +77,21 @@ pub const Game = struct {
     }
 
     pub fn tick(self: *Game, dt: f32) !void {
-        _ = self;
-        _ = dt;
+        const keys = sdl3.keyboard.getState();
+        if (pressed(keys, .w)) self.camera_y += camera_speed * dt;
+        if (pressed(keys, .s)) self.camera_y -= camera_speed * dt;
+        if (pressed(keys, .a)) self.camera_x += camera_speed * dt;
+        if (pressed(keys, .d)) self.camera_x -= camera_speed * dt;
+        // idk if i should bother with normalizing the movement speed
     }
 
     pub fn render(self: *Game) !void {
         try self.renderer.setDrawColor(.{ .r = 135, .g = 206, .b = 235, .a = 255 });
         try self.renderer.clear();
 
-        for (0..5) |x| {
-            for (0..5) |y| {
-                for (0..5) |z| {
+        for (0..3) |x| {
+            for (0..4) |y| {
+                for (0..7) |z| {
                     const xy = isometric_to_screen(@floatFromInt(x), @floatFromInt(y), @floatFromInt(z));
                     try self.renderer.renderTexture(self.grass, null, .{ .x = xy.x + self.camera_x, .y = xy.y + self.camera_y, .w = tile_width, .h = tile_height });
                 }
