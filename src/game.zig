@@ -1,4 +1,5 @@
 const sdl3 = @import("sdl3");
+const std = @import("std");
 
 const title: [:0]const u8 = "Techshit";
 const window_width: u32 = 1280;
@@ -8,13 +9,6 @@ const target_fps: f32 = 60;
 
 const tile_width: f32 = 32;
 const tile_height: f32 = 32;
-
-const Sprite = struct {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-};
 
 pub fn isometric_to_screen(x: f32, y: f32, z: f32) struct { x: i32, y: i32 } {
     _ = y;
@@ -30,9 +24,13 @@ pub const Game = struct {
 
     running: bool = true,
 
+    renderer: sdl3.render.Renderer,
+
     pub fn init() !Game {
+        const window, const renderer = try sdl3.render.Renderer.initWithWindow(title, window_width, window_height, .{});
         return .{
-            .window = try sdl3.video.Window.init(title, window_width, window_height, .{}),
+            .window = window,
+            .renderer = renderer,
             .fps_capper = .{
                 .mode = .{ .limited = target_fps },
             },
@@ -61,12 +59,19 @@ pub const Game = struct {
     }
 
     pub fn render(self: *Game) !void {
-        const surface = try self.window.getSurface();
-        try surface.fillRect(null, surface.mapRgb(18, 18, 18));
-        try self.window.updateSurface();
+        try self.renderer.setDrawColor(.{
+            .r = 255,
+            .g = 176,
+            .b = 15,
+            .a = 255,
+        });
+
+        try self.renderer.clear();
+        try self.renderer.present();
     }
 
     pub fn deinit(self: *Game) void {
+        self.renderer.deinit();
         self.window.deinit();
     }
 };
