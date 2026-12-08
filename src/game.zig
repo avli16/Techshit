@@ -137,12 +137,24 @@ pub const Game = struct {
         try self.renderer.setDrawColor(.{ .r = 135, .g = 206, .b = 235, .a = 255 });
         try self.renderer.clear();
 
-        for (0..world.world_width) |x| {
-            for (0..world.world_height) |z| {
+        for (0..world.world_width + world.world_height - 1) |diagonal| {
+            for (0..world.world_width) |x| {
+                if (diagonal < x)
+                    continue;
+
+                const z = diagonal - x;
+                if (z >= world.world_height)
+                    continue;
+
                 const tile = self.map.tiles[x][z];
                 const texture = self.getTileTexture(tile).*;
                 const xy = isometric_to_screen(@floatFromInt(x), 0, @floatFromInt(z));
-                try self.renderer.renderTexture(texture, null, .{ .x = xy.x + self.camera_x, .y = xy.y + self.camera_y, .w = tile_width, .h = tile_height });
+                try self.renderer.renderTexture(texture, null, .{
+                    .x = xy.x + self.camera_x,
+                    .y = xy.y + self.camera_y,
+                    .w = tile_width,
+                    .h = tile_height,
+                });
             }
         }
 
