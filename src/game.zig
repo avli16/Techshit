@@ -13,6 +13,8 @@ const target_fps: f32 = 60;
 const scale_factor: f32 = 3; // base size
 const tile_width: f32 = 32 * scale_factor;
 const tile_height: f32 = 32 * scale_factor;
+const prop_width: f32 = 32 * scale_factor;
+const prop_height: f32 = 64 * scale_factor;
 
 const camera_speed: f32 = 300.0;
 const zoom_speed: f32 = 1.0;
@@ -20,7 +22,7 @@ const min_zoom: f32 = 0.25;
 const max_zoom: f32 = 4.0;
 
 const ticks_per_second: u64 = 60;
-const day_length_seconds: u64 = 120;
+const day_length_seconds: u64 = 600; // 10 minutes
 const day_length: u64 = ticks_per_second * day_length_seconds;
 
 fn isometric_to_screen(x: f32, y: f32, z: f32) math.Vec2f {
@@ -41,17 +43,53 @@ inline fn pressed(keys: anytype, scancode: sdl3.Scancode) bool {
     return keys[@backingInt(scancode)];
 }
 
-const Tiles = struct {
-    grass: sdl3.render.Texture,
-    dirt: sdl3.render.Texture,
-    stone: sdl3.render.Texture,
+fn get_tile_source_rect(tile: world.Tile) ?sdl3.rect.FRect {
+    return switch (tile) {
+        .air => null,
+        .grass_solid => .{
+            .x = 0,
+            .y = 0 * 32,
+            .w = 32,
+            .h = 32,
+        },
+        .water_slab => .{
+            .x = 32,
+            .y = 2 * 32,
+            .w = 32,
+            .h = 32,
+        },
+        .stone_solid => .{
+            .x = 0,
+            .y = 3 * 32,
+            .w = 32,
+            .h = 32,
+        },
+        .dirt_solid => .{
+            .x = 0,
+            .y = 6 * 32,
+            .w = 32,
+            .h = 32,
+        },
+        .sand_solid => .{
+            .x = 0,
+            .y = 9 * 32,
+            .w = 32,
+            .h = 32,
+        },
+    };
+}
 
-    fn deinit(self: *Tiles) void {
-        self.grass.deinit();
-        self.dirt.deinit();
-        self.stone.deinit();
-    }
-};
+fn get_prop_source_rect(prop: world.Prop) ?sdl3.rect.FRect {
+    return switch (prop) {
+        .air => null,
+        .tree => .{
+            .x = 0,
+            .y = 0,
+            .w = 32,
+            .h = 64,
+        },
+    };
+}
 
 pub const Game = struct {
     window: sdl3.video.Window,
@@ -59,7 +97,9 @@ pub const Game = struct {
     running: bool = true,
 
     renderer: sdl3.render.Renderer,
-    tiles: Tiles,
+    tiles_atlas: sdl3.render.Texture,
+    props_atlas: sdl3.render.Texture,
+    entities_atlas: sdl3.render.Texture,
     dawn_sky_color: sdl3.pixels.Color = .{ .r = 240, .g = 150, .b = 100, .a = 255 },
     noon_sky_color: sdl3.pixels.Color = .{ .r = 135, .g = 206, .b = 235, .a = 255 },
     midnight_sky_color: sdl3.pixels.Color = .{ .r = 15, .g = 20, .b = 45, .a = 255 },
@@ -74,7 +114,7 @@ pub const Game = struct {
     map: world.World,
 
     fn loadTexture(renderer: sdl3.render.Renderer, allocator: std.mem.Allocator, base_path: []const u8, filename: []const u8) !sdl3.render.Texture {
-        const path = try std.fs.path.joinZ(allocator, &.{ base_path, "assets", "tiles", filename });
+        const path = try std.fs.path.joinZ(allocator, &.{ base_path, "assets", filename });
         defer allocator.free(path);
 
         const surface = try sdl3.image.loadFile(path);
@@ -98,12 +138,14 @@ pub const Game = struct {
         const base_path = try sdl3.filesystem.getBasePath();
         defer allocator.free(base_path);
 
-        var tiles = Tiles{
-            .grass = try loadTexture(renderer, allocator, base_path, "grass.png"),
-            .dirt = try loadTexture(renderer, allocator, base_path, "dirt.png"),
-            .stone = try loadTexture(renderer, allocator, base_path, "stone.png"),
-        };
-        errdefer tiles.deinit();
+        var tiles_atlas = try loadTexture(renderer, allocator, base_path, "terrain.png");
+        errdefer tiles_atlas.deinit();
+
+        var props_atlas = try loadTexture(renderer, allocator, base_path, "props.png");
+        errdefer props_atlas.deinit();
+
+        var entities_atlas = try loadTexture(renderer, allocator, base_path, "entities.png");
+        errdefer entities_atlas.deinit();
 
         const map = world.World.init();
 
@@ -114,7 +156,9 @@ pub const Game = struct {
             },
 
             .renderer = renderer,
-            .tiles = tiles,
+            .tiles_atlas = tiles_atlas,
+            .props_atlas = props_atlas,
+            .entities_atlas = entities_atlas,
 
             .map = map,
         };
@@ -159,18 +203,10 @@ pub const Game = struct {
         if (pressed(keys, .q)) self.zoom = @min(self.zoom + zoom_speed * dt, max_zoom);
         if (pressed(keys, .e)) self.zoom = @max(self.zoom - zoom_speed * dt, min_zoom);
 
-        self.map.ticks += 1;
+        self.map.tick(dt);
     }
 
-    fn getTileTexture(self: *Game, tile: world.Tile) *sdl3.render.Texture {
-        return switch (tile) {
-            .grass => &self.tiles.grass,
-            .dirt => &self.tiles.dirt,
-            .stone => &self.tiles.stone,
-        };
-    }
-
-    fn getSkyColor(self: *Game) sdl3.pixels.Color {
+    fn get_sky_color(self: *Game) sdl3.pixels.Color {
         const time = self.map.ticks % day_length;
         const day_progress = @as(f32, @floatFromInt(time)) / @as(f32, @floatFromInt(day_length));
         if (day_progress < 0.25) { // midnight > dawn
@@ -184,7 +220,7 @@ pub const Game = struct {
         }
     }
 
-    fn isRectVisible(position: math.Vec2f, size: math.Vec2f) bool {
+    fn is_rect_visible(position: math.Vec2f, size: math.Vec2f) bool {
         return position.x + size.x > 0.0 and
             position.y + size.y > 0.0 and
             position.x < @as(f32, @floatFromInt(window_width)) and
@@ -192,36 +228,80 @@ pub const Game = struct {
     }
 
     pub fn render(self: *Game) !void {
-        try self.renderer.setDrawColor(self.getSkyColor());
+        try self.renderer.setDrawColor(self.get_sky_color());
         try self.renderer.clear();
 
         const tile_size = math.Vec2f.scale(.{ .x = tile_width, .y = tile_height }, self.zoom);
 
         // TODO: add proper height sorting
-        for (0..world.world_width + world.world_height - 1) |diagonal| {
+
+        for (0..world.world_width + world.world_depth - 1) |diagonal| {
             for (0..world.world_width) |x| {
                 if (diagonal < x)
                     continue;
 
                 const z = diagonal - x;
-                if (z >= world.world_height)
+                if (z >= world.world_depth)
                     continue;
 
-                const height = self.map.heights[x][z];
-                const xy = isometric_to_screen(@floatFromInt(x), height, @floatFromInt(z));
-                const screen = math.Vec2f.add(math.Vec2f.scale(xy, self.zoom), self.camera);
+                for (0..world.world_height) |y| {
+                    const tile = self.map.tiles[x][y][z];
+                    if (tile == .air)
+                        continue;
 
-                if (!isRectVisible(screen, tile_size)) // optimizacjon!
+                    const xy = isometric_to_screen(@floatFromInt(x), @floatFromInt(y), @floatFromInt(z));
+                    const screen = math.Vec2f.add(math.Vec2f.scale(xy, self.zoom), self.camera);
+                    if (!is_rect_visible(screen, tile_size))
+                        continue;
+
+                    const source = get_tile_source_rect(tile).?;
+
+                    try self.renderer.renderTexture(
+                        self.tiles_atlas,
+                        source,
+                        .{
+                            .x = screen.x,
+                            .y = screen.y,
+                            .w = tile_width * self.zoom,
+                            .h = tile_height * self.zoom,
+                        },
+                    );
+                }
+            }
+        }
+
+        for (0..world.world_width + world.world_depth - 1) |diagonal| {
+            for (0..world.world_width) |x| {
+                if (diagonal < x)
                     continue;
 
-                const tile = self.map.tiles[x][z];
-                const texture = self.getTileTexture(tile).*;
-                try self.renderer.renderTexture(texture, null, .{
-                    .x = xy.x * self.zoom + self.camera.x,
-                    .y = xy.y * self.zoom + self.camera.y,
-                    .w = tile_width * self.zoom,
-                    .h = tile_height * self.zoom,
-                });
+                const z = diagonal - x;
+                if (z >= world.world_depth)
+                    continue;
+
+                for (0..world.world_height) |y| {
+                    const tile = self.map.props[x][y][z];
+                    if (tile == .air)
+                        continue;
+
+                    const xy = isometric_to_screen(@floatFromInt(x), @floatFromInt(y), @floatFromInt(z));
+                    const screen = math.Vec2f.add(math.Vec2f.scale(xy, self.zoom), self.camera);
+                    if (!is_rect_visible(screen, tile_size))
+                        continue;
+
+                    const source = get_prop_source_rect(tile).?;
+
+                    try self.renderer.renderTexture(
+                        self.props_atlas,
+                        source,
+                        .{
+                            .x = screen.x,
+                            .y = screen.y,
+                            .w = prop_width * self.zoom,
+                            .h = prop_height * self.zoom,
+                        },
+                    );
+                }
             }
         }
 
@@ -229,7 +309,9 @@ pub const Game = struct {
     }
 
     pub fn deinit(self: *Game) void {
-        self.tiles.deinit();
+        self.tiles_atlas.deinit();
+        self.props_atlas.deinit();
+        self.entities_atlas.deinit();
         self.renderer.deinit();
         self.window.deinit();
     }
